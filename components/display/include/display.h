@@ -16,6 +16,12 @@ void display_backlight_on(void);
  */
 void display_backlight_off(void);
 
+// PAGE BOOT
+/*
+ *	Displays that the device sensors are stabilizing
+ */
+void display_draw_boot(uint8_t event_ticks);
+
 // PAGE HOME
 /*
  *	Displays the home page of the device which shows IAQ, temperature, humidity, pms reading and time

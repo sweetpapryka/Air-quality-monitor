@@ -14,12 +14,14 @@ static const char TAG[] = "app_main";
 
 void app_main()
 {
-	pms5003_create_task();
-	bme688_device_create_task();
 	display_init();
 	ui_create_task();
 	
-	vTaskDelay(pdMS_TO_TICKS(10000));
+	// Wait for sensors to stabilize
+	vTaskDelay(pdMS_TO_TICKS(15000));
+	pms5003_create_task();
+	bme688_device_create_task();
+	
 	for(;;)
 	{
 		

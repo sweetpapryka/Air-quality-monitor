@@ -8,6 +8,7 @@
 
 
 typedef enum event_type{
+	EVENT_STABILIZED,
 	EVENT_TICK,
  	EVENT_BUTTON_ENTER,
 	EVENT_BUTTON_UP,
@@ -18,6 +19,8 @@ typedef enum event_type{
 
 // Every underscore represents the level of nesting 
 typedef enum pages{
+	// Screen until all sensors stabilize
+	PAGE_BOOT,
 	// Main screen
 	PAGE_HOME,
 	// Settings
@@ -57,8 +60,33 @@ typedef struct page{
 
 QueueHandle_t event_queue;
 
-pages_t current_page = PAGE_HOME;
-pages_t next_page = PAGE_HOME;
+pages_t current_page = 0;
+pages_t next_page = 0;
+
+static uint8_t event_ticks;
+
+// PAGE BOOT
+static void boot_enter()
+{
+	display_draw_boot(event_ticks);
+	++event_ticks;
+}
+
+static void boot_event(event_t event)
+{
+	// Reset event tick so the display reiterates through the ... loading animation
+	if(event_ticks == 4)
+	{
+		event_ticks = 0;
+	}
+	display_draw_boot(event_ticks);
+	++event_ticks;
+}
+
+static void boot_exit()
+{
+	event_ticks = 0;
+}
 
 // PAGE HOME
 static void home_enter()
@@ -75,7 +103,9 @@ static void home_event(event_t event)
 void ui_task(void *arg)
 {
 	static page_t ui[PAGE_COUNT] = {
-		[PAGE_HOME] = {home_enter, home_event},
+		[PAGE_BOOT] = {boot_enter, boot_event, boot_exit},
+		
+		[PAGE_HOME] = {home_enter, home_event, NULL},
 		
 		[PAGE_SETTINGS] = {},
 		

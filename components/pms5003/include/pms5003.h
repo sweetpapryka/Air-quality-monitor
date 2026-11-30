@@ -3,12 +3,15 @@
 
 #include <inttypes.h>
 
+#include "freertos/FreeRTOS.h"
+
 
 typedef struct pms_data
 {
 	uint16_t pm1_data;
 	uint16_t pm2_5_data;
 	uint16_t pm10_data;
+	SemaphoreHandle_t mutex;
 }pms_data_t;
 
 
