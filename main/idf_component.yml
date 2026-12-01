@@ -19,3 +19,4 @@ dependencies:
   esp-idf-lib/pcf8574: '*'
   petrovgp/esp-pms: ^1.0.0
   espressif/mqtt: '*'
+  espressif/network_provisioning: ^1.4.0
