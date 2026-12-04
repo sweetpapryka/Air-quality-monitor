@@ -1,3 +1,4 @@
+#include "esp_wifi_types_generic.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -15,14 +16,16 @@
 #include <soc/soc.h>
 
 
-#define PROV_QR_VERSION         "v1"
+#define PROV_QR_VERSION								"v1"
 
+#define NO_BEACON_FRAME_TIMEOUT						30				// Seconds		
 
 static const char *TAG = "wifi_component";
 
-/* Signal Wi-Fi events on this event-group */
+
 static const int WIFI_CONNECTED_EVENT = BIT0;
 static EventGroupHandle_t wifi_event_group;
+static bool deliberate_disconnect;
 
 
 /*
@@ -96,8 +99,12 @@ static void event_handler(void *arg, esp_event_base_t event_base,
             esp_wifi_connect();
             break;
         case WIFI_EVENT_STA_DISCONNECTED:
+			wifi_err_reason_t *reason = (wifi_err_reason_t*) event_data;
             ESP_LOGI(TAG, "Disconnected. Connecting to the AP again...");
-            esp_wifi_connect();
+			if(!deliberate_disconnect)
+			{
+				esp_wifi_connect();				
+			}
             break;
         default:
             break;
@@ -269,6 +276,8 @@ void wifi_task(void *arg)
 #endif /* CONFIG_EXAMPLE_PROV_TRANSPORT_SOFTAP */
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+	
+	esp_wifi_set_inactive_time(WIFI_IF_STA, NO_BEACON_FRAME_TIMEOUT);
 
     /* Configuration for the provisioning manager */
     network_prov_mgr_config_t config = {
