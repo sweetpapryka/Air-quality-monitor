@@ -26,6 +26,7 @@
 #define NO_BEACON_FRAME_TIMEOUT						20				// Seconds		
 
 #define WIFI_CONNECTED_EVENT						BIT0
+#define REPROVISION_EVENT							BIT1
 
 static const char *TAG = "wifi_component";
 
@@ -33,6 +34,8 @@ static const char *TAG = "wifi_component";
 network_prov_security2_params_t sec2_params = {};
 
 static EventGroupHandle_t wifi_event_group;
+EventGroupHandle_t prov_event_group;
+
 
 static bool deliberate_disconnect;
 
@@ -174,6 +177,7 @@ static void wifi_init_sta(void)
 	// MAYBE DISCONNECT HERE UNTIL WE GET A BEACON? SO WE DON'T JUST LOOP TRYING TO RECONNECT NON STOP?
 }
 
+/*
 static void get_device_service_name(char *service_name, size_t max)
 {
     uint8_t eth_mac[6];
@@ -182,6 +186,7 @@ static void get_device_service_name(char *service_name, size_t max)
     snprintf(service_name, max, "%s%02X%02X%02X",
              ssid_prefix, eth_mac[3], eth_mac[4], eth_mac[5]);
 }
+*/
 
 /*
 static void wifi_prov_print_qr(const char *name, const char *username, const char *pop, const char *transport)
@@ -223,88 +228,51 @@ void wifi_task(void *arg)
 	ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(PROTOCOMM_TRANSPORT_BLE_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(PROTOCOMM_SECURITY_SESSION_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
-
+	
     /* Initialize Wi-Fi including netif with default config */
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    /* Initialize the provisioning manager */
-    network_prov_mgr_config_t config = {
-		/*
-        .network_prov_wifi_conn_cfg = {
-            .wifi_conn_attempts =  CONFIG_EXAMPLE_PROV_MGR_CONNECTION_CNT,
-        },
-		*/ // DO I JUST RE-WRITE PASSWORD OR DO I HAVE TO SCAN AGAIN???
-        .scheme = network_prov_scheme_ble,
-        .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM
-    };
-    ESP_ERROR_CHECK(network_prov_mgr_init(config));
-
-    bool provisioned = false;
-
-    network_prov_mgr_reset_wifi_provisioning();
-
-    /* Let's find out if the device is provisioned */
-    ESP_ERROR_CHECK(network_prov_mgr_is_wifi_provisioned(&provisioned));
-
-    /* If device is not yet provisioned start provisioning service */
-    if (!provisioned) {
-        ESP_LOGI(TAG, "Starting provisioning");
-
-        char service_name[12];
-        get_device_service_name(service_name, sizeof(service_name));
-
-        network_prov_security_t security = NETWORK_PROV_SECURITY_2;
-        /* This is the structure for passing security parameters
-         * for the protocomm security 2.
-         * If dynamically allocated, sec2_params pointer and its content
-         * must be valid till NETWORK_PROV_END event is triggered.
-         */
-
-#ifdef CONFIG_EXAMPLE_PROV_TRANSPORT_BLE
-        /* This step is only useful when scheme is network_prov_scheme_ble. This will
-         * set a custom 128 bit UUID which will be included in the BLE advertisement
-         * and will correspond to the primary GATT service that provides provisioning
-         * endpoints as GATT characteristics. Each GATT characteristic will be
-         * formed using the primary service UUID as base, with different auto assigned
-         * 12th and 13th bytes (assume counting starts from 0th byte). The client side
-         * applications must identify the endpoints by reading the User Characteristic
-         * Description descriptor (0x2901) for each characteristic, which contains the
-         * endpoint name of the characteristic */
-        uint8_t custom_service_uuid[] = {
-            /* LSB <---------------------------------------
-             * ---------------------------------------> MSB */
-            0xb4, 0xdf, 0x5a, 0x1c, 0x3f, 0x6b, 0xf4, 0xbf,
-            0xea, 0x4a, 0x82, 0x03, 0x04, 0x90, 0x1a, 0x02,
-        };
-
-        /* If your build fails with linker errors at this point, then you may have
-         * forgotten to enable the BT stack or BTDM BLE settings in the SDK (e.g. see
-         * the sdkconfig.defaults in the example project) */
-        network_prov_scheme_ble_set_service_uuid(custom_service_uuid);
-#endif /* CONFIG_EXAMPLE_PROV_TRANSPORT_BLE */
-
-        /* Do not stop and de-init provisioning even after success,
-         * so that we can restart it later. */
-#ifdef CONFIG_EXAMPLE_REPROVISIONING
-        network_prov_mgr_disable_auto_stop(1000);
-#endif
-        /* Start provisioning service */
-        ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(security, (const void *) sec_params, service_name, service_key));
-
-        /* Uncomment the following to wait for the provisioning to finish and then release
-         * the resources of the manager. Since in this case de-initialization is triggered
-         * by the default event loop handler, we don't need to call the following */
-        // network_prov_mgr_wait();
-        // network_prov_mgr_deinit();
-        /* Print QR code for provisioning */
-#ifdef CONFIG_EXAMPLE_PROV_TRANSPORT_BLE
-        wifi_prov_print_qr(service_name, username, pop, "ble");
-#endif /* CONFIG_EXAMPLE_PROV_TRANSPORT_BLE */
-    } else {
+	network_prov_mgr_config_t config = {0};
+	network_prov_security_t security = {0};
+	uint8_t custom_service_uuid[] = {
+	    /* LSB <---------------------------------------
+	     * ---------------------------------------> MSB */
+	    0xb4, 0xdf, 0x5a, 0x1c, 0x3f, 0x6b, 0xf4, 0xbf,
+	    0xea, 0x4a, 0x82, 0x03, 0x04, 0x90, 0x1a, 0x02,
+	};
+	
+	// Resets the WiFi NVS contents to nothing
+	network_prov_mgr_reset_wifi_provisioning();
+	
+	bool provisioned = false;
+	/* Let's find out if the device is provisioned */
+	ESP_ERROR_CHECK(network_prov_mgr_is_wifi_provisioned(&provisioned));
+	
+	if(!provisioned)
+	{
+		network_prov_mgr_config_t config = {
+			/*
+	        .network_prov_wifi_conn_cfg = {
+	            .wifi_conn_attempts =  CONFIG_EXAMPLE_PROV_MGR_CONNECTION_CNT,
+	        },
+			*/ // DO I JUST RE-WRITE PASSWORD OR DO I HAVE TO SCAN AGAIN??? prob connected to prov_fail event cnt
+	        .scheme = network_prov_scheme_ble,
+	        .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM
+	    };	
+		/* Initialize the provisioning manager */
+		ESP_ERROR_CHECK(network_prov_mgr_init(config));
+		network_prov_security_t security = NETWORK_PROV_SECURITY_2;
+		network_prov_scheme_ble_set_service_uuid(custom_service_uuid);
+		
+		ESP_LOGI(TAG, "Starting provisioning");
+		/* Start provisioning service */
+		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(security, (const void *) sec_params, service_name, service_key));
+	}
+	else 
+	{
         ESP_LOGI(TAG, "Already provisioned, starting Wi-Fi STA");
-
         /* We don't need the manager as device is already provisioned,
          * so let's release it's resources */
         ESP_ERROR_CHECK(network_prov_mgr_deinit());
@@ -314,27 +282,14 @@ void wifi_task(void *arg)
 
     /* Wait for Wi-Fi connection */
     xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, true, true, portMAX_DELAY);
-
-    /* Start main application now */
-#if CONFIG_EXAMPLE_REPROVISIONING
-    while (1) {
-        for (int i = 0; i < 10; i++) {
-            ESP_LOGI(TAG, "Hello World!");
-            vTaskDelay(1000 / portTICK_PERIOD_MS);
-        }
-
-        /* Resetting provisioning state machine to enable re-provisioning */
-        network_prov_mgr_reset_wifi_sm_state_for_reprovision();
-
-        /* Wait for Wi-Fi connection */
-        xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, true, true, portMAX_DELAY);
-    }
-#else
-    while (1) {
-        ESP_LOGI(TAG, "Hello World!");
-        vTaskDelay(1000 / portTICK_PERIOD_MS);
-    }
-#endif
+	
+	for(;;)
+	{
+		xEventGroupWaitBits(prov_event_group, REPROVISION_EVENT, true, true, portMAX_DELAY);
+		ESP_ERROR_CHECK(network_prov_mgr_init(config));
+		network_prov_scheme_ble_set_service_uuid(custom_service_uuid);
+		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(security, (const void *) sec_params, service_name, service_key));
+	}
 }
 
 void wifi_create_task()
