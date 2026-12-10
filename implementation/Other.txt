@@ -7,3 +7,4 @@ Check stack sizes for each stack
 Did I check the 6o version of esp idf nvs encryption provided example?
 Check NVS sdkconfig options
 adding prefix tp  global variables g_ and other prefixes
+We dont crc check any of the data

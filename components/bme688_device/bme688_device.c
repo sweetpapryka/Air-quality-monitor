@@ -119,7 +119,7 @@ static esp_err_t nvs_read_bsec_config(uint8_t *serialized_state, uint32_t *n_ser
 	ret = nvs_open_from_partition(partition_name, NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
 	if (ret != ESP_OK) return ret;
 	
-	// Write
+	// Read
 	size_t len = BSEC_MAX_STATE_BLOB_SIZE;
 	ret = nvs_get_blob(nvs_handle, key, serialized_state, &len);
 	if (ret != ESP_OK) return ret;

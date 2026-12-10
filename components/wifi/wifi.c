@@ -11,6 +11,7 @@
 #include <nvs_flash.h>
 
 #include "esp_err.h"
+#include "freertos/projdefs.h"
 #include "network_provisioning/manager.h"
 #include "network_provisioning/scheme_ble.h"
 #include "nvs.h"
@@ -21,6 +22,13 @@
 #include "nvs_component.h"
 
 
+#define SALT_LENGHT									128
+#define VERIFIER_LENGTH								384
+#define SERVICE_NAME_LENGTH							30
+
+#define PARTITION_NAME								"fctry"
+#define NVS_NAMESPACE								"provisioning"										
+
 #define PROV_QR_VERSION								"v1"
 
 #define NO_BEACON_FRAME_TIMEOUT						20				// Seconds		
@@ -28,37 +36,59 @@
 #define WIFI_CONNECTED_EVENT						BIT0
 #define REPROVISION_EVENT							BIT1
 
-static const char *TAG = "wifi_component";
 
-// Struct for salt and verifier
-network_prov_security2_params_t sec2_params = {};
+static const char *TAG = "wifi_component";
 
 static EventGroupHandle_t wifi_event_group;
 EventGroupHandle_t prov_event_group;
 
-
 static bool deliberate_disconnect;
 
 
-/*
-#define EXAMPLE_PROV_SEC2_USERNAME          "wifiprov"
-#define EXAMPLE_PROV_SEC2_PWD               "abcd1234"
-// + service name
-// + salt
-// + verifier
-*/
-
-
-static esp_err_t retrieve_salt(const char *salt, uint16_t *salt_len)
+static void retrieve_salt(char *salt, size_t *salt_length)
 {
-	// BLANK
-	return ESP_OK;	
+	nvs_handle_t nvs_handle;
+
+	// Open NVS namespace
+	ESP_ERROR_CHECK(nvs_open_from_partition(PARTITION_NAME, NVS_NAMESPACE, NVS_READONLY, &nvs_handle));
+
+	// Read
+	ESP_ERROR_CHECK(nvs_get_blob(nvs_handle, "salt", salt, salt_length));
 }
 
-static esp_err_t retrieve_verifier(const char **verifier, uint16_t *verifier_len)
+static void retrieve_verifier(char *verifier, size_t *verifier_length)
 {
-	// BLANK
-	return ESP_OK;	
+	nvs_handle_t nvs_handle;
+
+	// Open NVS namespace
+	ESP_ERROR_CHECK(nvs_open_from_partition(PARTITION_NAME, NVS_NAMESPACE, NVS_READONLY, &nvs_handle));
+
+	// Read
+	ESP_ERROR_CHECK(nvs_get_blob(nvs_handle, "verifier", verifier, verifier_length));
+}
+
+static void retrieve_service_name(char *service_name, size_t *service_name_length)
+{
+	nvs_handle_t nvs_handle;
+
+	// Open NVS namespace
+	ESP_ERROR_CHECK(nvs_open_from_partition(PARTITION_NAME, NVS_NAMESPACE, NVS_READONLY, &nvs_handle));
+
+	// Read
+	ESP_ERROR_CHECK(nvs_get_blob(nvs_handle, "service_name", service_name, service_name_length));
+}
+
+static void initialize_nvs_partitions()
+{
+	/* Initialize "nvs" partition */
+	esp_err_t ret = nvs_hmac_part_init(NVS_DEFAULT_PART_NAME);
+	if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+		ESP_ERROR_CHECK(nvs_flash_erase_partition(NVS_DEFAULT_PART_NAME));
+		nvs_hmac_part_init(NVS_DEFAULT_PART_NAME);
+	}
+	
+	/* Initialize "fctry" partition */
+	ESP_ERROR_CHECK(nvs_hmac_part_init(PARTITION_NAME));
 }
 
 /* Event handler for catching system events */
@@ -116,7 +146,7 @@ static void event_handler(void *arg, esp_event_base_t event_base,
             break;
         case WIFI_EVENT_STA_DISCONNECTED:
 			// Add logic for different types of events. 1. Multiple timeouts means AP has de-auth'ed this device (Maybe there's a specific error code for it)
-			wifi_err_reason_t *reason = (wifi_err_reason_t*) event_data;
+			//wifi_err_reason_t *reason = (wifi_err_reason_t*) event_data;
             ESP_LOGI(TAG, "Disconnected. Connecting to the AP again...");
 			if(!deliberate_disconnect)
 			{
@@ -208,12 +238,7 @@ static void wifi_prov_print_qr(const char *name, const char *username, const cha
 
 void wifi_task(void *arg)
 {
-    /* Initialize NVS partition */
-    esp_err_t ret = nvs_hmac_part_init(NVS_DEFAULT_PART_NAME);
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-		ESP_ERROR_CHECK(nvs_flash_erase_partition(NVS_DEFAULT_PART_NAME));
-		nvs_hmac_part_init(NVS_DEFAULT_PART_NAME);
-    }
+	initialize_nvs_partitions();
 
     /* Initialize TCP/IP */
     ESP_ERROR_CHECK(esp_netif_init());
@@ -221,6 +246,7 @@ void wifi_task(void *arg)
     /* Initialize the event loop */
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     wifi_event_group = xEventGroupCreate();
+	prov_event_group = xEventGroupCreate();
 
     /* Register our event handler for Wi-Fi, IP and Provisioning related events */
     ESP_ERROR_CHECK(esp_event_handler_register(NETWORK_PROV_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
@@ -234,8 +260,34 @@ void wifi_task(void *arg)
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-	network_prov_mgr_config_t config = {0};
-	network_prov_security_t security = {0};
+	// Retrieve salt, verifier and service_name from "fctry" NVS partition
+	char salt[SALT_LENGHT] = {0};
+	char verifier[VERIFIER_LENGTH] = {0};
+	char service_name[SERVICE_NAME_LENGTH] = {0};
+	size_t salt_length = 0;
+	size_t verifier_length = 0;
+	size_t service_name_length = 0;
+	retrieve_salt(salt, &salt_length);
+	retrieve_verifier(verifier, &verifier_length);
+	retrieve_service_name(service_name, &service_name_length);
+	
+	network_prov_security2_params_t sec_params = {
+		.salt = salt,
+		.salt_len = salt_length,
+		.verifier = verifier,
+		.verifier_len = verifier_length
+	};
+	
+	network_prov_mgr_config_t config = {
+		/*
+	    .network_prov_wifi_conn_cfg = {
+	        .wifi_conn_attempts =  CONFIG_EXAMPLE_PROV_MGR_CONNECTION_CNT,
+	    },
+		*/ // DO I JUST RE-WRITE PASSWORD OR DO I HAVE TO SCAN AGAIN??? prob connected to prov_fail event cnt
+	    .scheme = network_prov_scheme_ble,
+	    .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM
+	};
+		
 	uint8_t custom_service_uuid[] = {
 	    /* LSB <---------------------------------------
 	     * ---------------------------------------> MSB */
@@ -249,26 +301,15 @@ void wifi_task(void *arg)
 	bool provisioned = false;
 	/* Let's find out if the device is provisioned */
 	ESP_ERROR_CHECK(network_prov_mgr_is_wifi_provisioned(&provisioned));
-	
 	if(!provisioned)
 	{
-		network_prov_mgr_config_t config = {
-			/*
-	        .network_prov_wifi_conn_cfg = {
-	            .wifi_conn_attempts =  CONFIG_EXAMPLE_PROV_MGR_CONNECTION_CNT,
-	        },
-			*/ // DO I JUST RE-WRITE PASSWORD OR DO I HAVE TO SCAN AGAIN??? prob connected to prov_fail event cnt
-	        .scheme = network_prov_scheme_ble,
-	        .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM
-	    };	
 		/* Initialize the provisioning manager */
 		ESP_ERROR_CHECK(network_prov_mgr_init(config));
-		network_prov_security_t security = NETWORK_PROV_SECURITY_2;
 		network_prov_scheme_ble_set_service_uuid(custom_service_uuid);
 		
 		ESP_LOGI(TAG, "Starting provisioning");
 		/* Start provisioning service */
-		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(security, (const void *) sec_params, service_name, service_key));
+		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(NETWORK_PROV_SECURITY_2, &sec_params, service_name, NULL));
 	}
 	else 
 	{
@@ -282,13 +323,26 @@ void wifi_task(void *arg)
 
     /* Wait for Wi-Fi connection */
     xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, true, true, portMAX_DELAY);
-	
 	for(;;)
 	{
+		memset(salt, 0, sizeof(salt));
+		memset(verifier, 0, sizeof(verifier));
+		memset(service_name, 0, sizeof(service_name));
+		
+		vTaskDelay(pdMS_TO_TICKS(10000));
+		xEventGroupSetBits(prov_event_group, REPROVISION_EVENT);
+		
 		xEventGroupWaitBits(prov_event_group, REPROVISION_EVENT, true, true, portMAX_DELAY);
+		
+		retrieve_salt(salt, &salt_length);
+		retrieve_verifier(verifier, &verifier_length);
+		retrieve_service_name(service_name, &service_name_length);
+		
 		ESP_ERROR_CHECK(network_prov_mgr_init(config));
 		network_prov_scheme_ble_set_service_uuid(custom_service_uuid);
-		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(security, (const void *) sec_params, service_name, service_key));
+		ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(NETWORK_PROV_SECURITY_2, &sec_params, service_name, NULL));
+		
+		xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_EVENT, true, true, portMAX_DELAY);
 	}
 }
 

@@ -2,7 +2,7 @@
 nvs,         data, nvs,     0x9000,   0x10000,
 bsec_main,   data, nvs,     0x19000,  0x4000,
 bsec_backup, data, nvs,     0x1D000,  0x4000,
-fctry,       data, nvs,     0x21000,  0x8000,
+fctry,       data, nvs,     0x21000,  0x8000,  readonly
 mqtt,        data, nvs,     0x29000,  0x14000,
 otadata,     data, ota,     0x3D000,  0x2000,
 phy_init,    data, phy,     0x3F000,  0x1000,

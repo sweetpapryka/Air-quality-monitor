@@ -9,3 +9,6 @@ managed_components/
 sdkconfig
 sdkconfig.old
 sdkconfig.defaults
+factory_tools/
+fctry.bin
+fctry_readback.bin

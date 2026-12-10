@@ -20,9 +20,6 @@
 static const char TAG[] = "nvs_component";
 
 
-SemaphoreHandle_t nvs_cmpnt_semaphore;
-
-
 esp_err_t nvs_hmac_part_init(const char *label)
 {
     esp_err_t ret = ESP_OK;

@@ -1,0 +1,4 @@
+- Create HMAC key ID to be used in the program.
+- Flash device with new partition.csv
+- Create fctry data salt, verifier (username, pop), service_name
+- Encrypt the data using HMAC and flash fctry partition
