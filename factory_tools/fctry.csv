@@ -1,0 +1,5 @@
+key,type,encoding,value
+provisioning,namespace,,
+salt,file,binary,salt.bin
+verifier,file,binary,verifier.bin
+service_name,data,string,PROV_000001
